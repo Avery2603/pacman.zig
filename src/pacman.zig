@@ -306,6 +306,10 @@ const State = struct {
         right: bool = false,
         esc: bool = false,
         anykey: bool = false,
+        // touch/swipe steering (mobile)
+        touch_active: bool = false,
+        touch_x: f32 = 0.0,
+        touch_y: f32 = 0.0,
     } = .{},
 
     intro: struct {
@@ -2774,8 +2778,41 @@ export fn input(ev: ?*const sapp.Event) void {
                 else => {},
             }
         }
-    } else if ((event.type == .TOUCHES_BEGAN) or (event.type == .TOUCHES_ENDED)) {
-        state.input.anykey = event.type == .TOUCHES_BEGAN;
+    } else if (event.type == .TOUCHES_BEGAN) {
+        // any touch acts as 'press any key', and starts tracking a swipe
+        state.input.anykey = true;
+        if (event.num_touches > 0) {
+            state.input.touch_active = true;
+            state.input.touch_x = event.touches[0].pos_x;
+            state.input.touch_y = event.touches[0].pos_y;
+        }
+    } else if (event.type == .TOUCHES_MOVED) {
+        if (state.input.touch_active and state.input.enabled and event.num_touches > 0) {
+            const dx = event.touches[0].pos_x - state.input.touch_x;
+            const dy = event.touches[0].pos_y - state.input.touch_y;
+            const adx = @abs(dx);
+            const ady = @abs(dy);
+            // swipe threshold: ~4% of the screen width (at least 16 px)
+            const threshold = @max(16.0, 0.04 * @as(f32, @floatFromInt(event.framebuffer_width)));
+            if (@max(adx, ady) >= threshold) {
+                // direction stays 'held' until the next swipe, like a joystick
+                state.input.up = false;
+                state.input.down = false;
+                state.input.left = false;
+                state.input.right = false;
+                if (adx > ady) {
+                    if (dx > 0) state.input.right = true else state.input.left = true;
+                } else {
+                    if (dy > 0) state.input.down = true else state.input.up = true;
+                }
+                // restart tracking so a new swipe can be made without lifting the finger
+                state.input.touch_x = event.touches[0].pos_x;
+                state.input.touch_y = event.touches[0].pos_y;
+            }
+        }
+    } else if ((event.type == .TOUCHES_ENDED) or (event.type == .TOUCHES_CANCELLED)) {
+        state.input.anykey = false;
+        state.input.touch_active = false;
     }
 }
 
